@@ -78,7 +78,7 @@ type Options struct {
 
 func (b *Blockstore) Has(ctx context.Context, cid cid.Cid) (bool, error) {
 	var ret bool
-	err := b.prepared[stmtHas].QueryRow(keyFromCid(cid)).Scan(&ret)
+	err := b.prepared[stmtHas].QueryRowContext(ctx, keyFromCid(cid)).Scan(&ret)
 	if err != nil {
 		err = fmt.Errorf("failed to check for existence of CID %s in sqlite3 blockstore: %w", cid, err)
 	}
@@ -87,7 +87,7 @@ func (b *Blockstore) Has(ctx context.Context, cid cid.Cid) (bool, error) {
 
 func (b *Blockstore) Get(ctx context.Context, cid cid.Cid) (blocks.Block, error) {
 	var data []byte
-	switch err := b.prepared[stmtGet].QueryRow(keyFromCid(cid)).Scan(&data); err {
+	switch err := b.prepared[stmtGet].QueryRowContext(ctx, keyFromCid(cid)).Scan(&data); err {
 	case sql.ErrNoRows:
 		return nil, ipld.ErrNotFound{Cid: cid}
 	case nil:
@@ -99,7 +99,7 @@ func (b *Blockstore) Get(ctx context.Context, cid cid.Cid) (blocks.Block, error)
 
 func (b *Blockstore) GetSize(ctx context.Context, cid cid.Cid) (int, error) {
 	var size int
-	switch err := b.prepared[stmtGetSize].QueryRow(keyFromCid(cid)).Scan(&size); err {
+	switch err := b.prepared[stmtGetSize].QueryRowContext(ctx, keyFromCid(cid)).Scan(&size); err {
 	case sql.ErrNoRows:
 		// https://github.com/ipfs/go-ipfs-blockstore/blob/v1.0.1/blockstore.go#L183-L185
 		return -1, ipld.ErrNotFound{Cid: cid}
@@ -117,7 +117,7 @@ func (b *Blockstore) Put(ctx context.Context, block blocks.Block) error {
 		data  = block.RawData()
 	)
 
-	_, err := b.prepared[stmtPut].Exec(keyFromCid(cid), codec, data)
+	_, err := b.prepared[stmtPut].ExecContext(ctx, keyFromCid(cid), codec, data)
 	if err != nil {
 		err = fmt.Errorf("failed to put block with CID %s into sqlite3 blockstore: %w", cid, err)
 	}
@@ -134,7 +134,7 @@ func (b *Blockstore) PutMany(ctx context.Context, blocks []blocks.Block) error {
 }
 
 func (b *Blockstore) DeleteBlock(ctx context.Context, cid cid.Cid) error {
-	_, err := b.prepared[stmtDelete].Exec(keyFromCid(cid))
+	_, err := b.prepared[stmtDelete].ExecContext(ctx, keyFromCid(cid))
 	return err
 }
 
@@ -152,6 +152,7 @@ func (b *Blockstore) AllKeysChan(ctx context.Context) (<-chan cid.Cid, error) {
 
 	go func() {
 		defer close(ret)
+		defer q.Close()
 
 		for ctx.Err() == nil && q.Next() {
 			var mhStr string
